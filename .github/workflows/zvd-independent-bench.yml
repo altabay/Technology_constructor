@@ -1,0 +1,60 @@
+name: ZVD independent benchmark (quality, size, speed vs llama.cpp)
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Model from Hugging Face"
+        type: choice
+        default: Qwen/Qwen2.5-1.5B
+        options:
+          - Qwen/Qwen2.5-1.5B
+          - Qwen/Qwen2.5-0.5B
+      ppl_chunks:
+        description: "WikiText-2 chunks of 512 tokens for perplexity (more = more precise, slower)"
+        type: string
+        default: "40"
+      llama_tag:
+        description: "llama.cpp release tag"
+        type: string
+        default: "b13586"
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: CPU and compiler
+        run: |
+          lscpu | grep -E "Model name|^CPU\(s\)|Thread|Flags" || true
+          g++ --version | head -1
+
+      - name: Run benchmark
+        env:
+          MODEL: ${{ inputs.model }}
+          PPL_CHUNKS: ${{ inputs.ppl_chunks }}
+          LLAMA_TAG: ${{ inputs.llama_tag }}
+        run: bash zvd_independent_bench/run_benchmark.sh
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zvd-bench-results
+          path: zvd_bench_work/results
