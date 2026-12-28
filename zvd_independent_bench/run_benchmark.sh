@@ -12,7 +12,9 @@
 #   THREADS        threads for the multi-thread runs (default: all cores)
 #   LLAMA_TAG      llama.cpp release tag          (default b13586)
 #   WORK           working directory              (default ./zvd_bench_work)
-#   SKIP_ZVD_MODES space-separated ZVD modes to skip (blk64_max blk64_p995 row_mse)
+#   SKIP_ZVD_MODES space-separated modes to skip
+#                  (int8_control blk64_max blk64_p995 tau60 row_mse twostage lloyd_s1)
+#   DOWN_ONLY_MODES modes also run on ffn_down only, as in Vladimir's Qwen duel (default: blk64_max twostage)
 # =============================================================================
 set -euo pipefail
 
@@ -25,7 +27,8 @@ THREADS="${THREADS:-$(nproc)}"
 LLAMA_TAG="${LLAMA_TAG:-b13586}"
 WORK="${WORK:-$ZVD_DIR/zvd_bench_work}"
 SKIP_ZVD_MODES="${SKIP_ZVD_MODES:-}"
-ZVD_MODES="blk64_max blk64_p995 row_mse"
+ZVD_MODES="int8_control blk64_max blk64_p995 tau60 row_mse twostage lloyd_s1"
+DOWN_ONLY_MODES="${DOWN_ONLY_MODES-blk64_max twostage}"
 
 mkdir -p "$WORK/models" "$WORK/results"
 RES="$WORK/results"
@@ -128,6 +131,15 @@ for mode in $ZVD_MODES; do
           --mode "$mode" --stats "$RES/zvd_stats_$mode.json"
   ppl "ZVD_$mode" "$zf"
   rm -f "$zf"   # F16-sized file, delete to save disk
+done
+
+# Vladimir's Qwen duel (13.12_zvd_qwen25_honest_duel.cpp) quantizes only ffn_down.
+for mode in $DOWN_ONLY_MODES; do
+  zf="$WORK/models/$MNAME-ZVD-$mode-down.gguf"
+  python3 "$BENCH_DIR/zvd_fakequant_gguf.py" --llama-dir "$LLAMA" --src "$F16" --dst "$zf" \
+          --mode "$mode" --only 'ffn_down' --stats "$RES/zvd_stats_${mode}_down.json"
+  ppl "ZVD_${mode}_down" "$zf"
+  rm -f "$zf"
 done
 
 # ---------------------------------------------------------------------------
