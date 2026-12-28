@@ -343,7 +343,7 @@ struct ZvdKirchhoffNodeStats {
         const uint32_t abs_k = (k_balance < 0)
             ? static_cast<uint32_t>(0u - static_cast<uint32_t>(k_balance))
             : static_cast<uint32_t>(k_balance);
-        return (active_lanes >= 96u) && (polar2_energy >= 50u) && (abs_k <= 14u);
+        return (active_lanes >= 112u) && (polar2_energy >= 58u) && (abs_k <= 6u);      
     }
 };
 
@@ -1047,6 +1047,12 @@ private:
     uint8_t active_sector_{0u};
 
 public:
+    struct TriadCoopVerdict {
+        ArbitrationResult results[3]{};
+        uint32_t adjusted_steps[3]{};
+        uint8_t concentration_factorial{1u}; // 1 (1!), 2 (2!), or 6 (3!)
+    };
+
     explicit ZvdCognitiveTheatre120D(int tid = 0) noexcept {
         monolith_.init_default();
         zvd_bicore_init(&bicore_, tid, 3);
@@ -1088,9 +1094,10 @@ public:
 
         monolith_.apply_polar2_trace(pz2_line_);
 
-        // Stage 2: 12 SWAR popcount masks with intra-triad factorial slot transfer (1! -> 2! -> 3!)
+        // Stage 2: 12 SWAR popcount masks with stack-cached base_charges & intra-triad transfer (1! -> 2! -> 3!)
         int8_t mask_trits[12]{};
         int32_t mask_scores[12]{};
+        int32_t base_charges[12]{};
         int m_phase = 0;
         int m_tail_recheck = 11; // strictly local second-pass phase counter
 
@@ -1098,6 +1105,8 @@ public:
             const int32_t base_charge = ZvdTheatreDetail::swar_mask_charge_10(
                 pz2_line_, static_cast<unsigned>(m)
             );
+            base_charges[m] = base_charge;
+
             const int32_t phase_a = static_cast<int32_t>(bicore_.matrix_a[m_phase]);
             const int32_t phase_b = static_cast<int32_t>(bicore_.matrix_b[m_phase]);
             m_phase += 5;
@@ -1111,7 +1120,7 @@ public:
             mask_trits[m] = static_cast<int8_t>((acc > 0) ? 1 : ((acc < 0) ? -1 : 0));
         }
 
-        // Intra-triad local redistribution (1! -> 2! -> 3!) with cross-phase SWAR recheck
+        // Intra-triad local redistribution (1! -> 2! -> 3!) with cross-phase cached SWAR recheck
         for (int g = 0; g < 4; ++g) {
             const int base = g * 3;
             const int8_t t0 = mask_trits[base];
@@ -1142,9 +1151,7 @@ public:
                     m_tail_recheck -= 25;
                 }
 
-                const int32_t leader_charge = ZvdTheatreDetail::swar_mask_charge_10(
-                    pz2_line_, static_cast<unsigned>(leader_slot)
-                );
+                const int32_t leader_charge = base_charges[leader_slot];
                 const int64_t recheck_acc = static_cast<int64_t>(mask_scores[leader_slot]) +
                                             static_cast<int64_t>(leader_charge) +
                                             static_cast<int64_t>((cross_a << 1) - cross_b);
@@ -1189,14 +1196,23 @@ public:
             : res.branch_idx;
         const int64_t delta_w = static_cast<int64_t>(monolith_.face_weight[sector60]) -
                                 static_cast<int64_t>(monolith_.vertex_weight[sector60]);
+
+        const uint64_t pos_fold =
+            pz2_line_.pos1_lo ^
+            ((pz2_line_.pos1_hi & ZvdTheatreMath::kTheatreMask120Hi) << 8u) ^
+            (pz2_line_.pos2_lo << 1u);
+        const uint64_t neg_fold =
+            pz2_line_.neg1_lo ^
+            ((pz2_line_.neg1_hi & ZvdTheatreMath::kTheatreMask120Hi) << 8u) ^
+            (pz2_line_.neg2_lo << 1u);
         const int64_t trace_match =
-            static_cast<int64_t>(std::popcount(pz2_line_.pos1_lo & monolith_.polar_pos_trace)) -
-            static_cast<int64_t>(std::popcount(pz2_line_.neg1_lo & monolith_.polar_neg_trace));
+            static_cast<int64_t>(std::popcount(pos_fold & monolith_.polar_pos_trace)) -
+            static_cast<int64_t>(std::popcount(neg_fold & monolith_.polar_neg_trace));
 
         // Safe int64_t accumulation with saturation to int32_t (no UB on signed shifts)
         const int64_t fact_scaled_64 = static_cast<int64_t>(factorial_power) * 16;
         const int64_t bias_scaled_64 = static_cast<int64_t>(bias_q15) << 1;
-        const int64_t monolith_scaled_64 = (delta_w >> 3) + (trace_match << 5);
+        const int64_t monolith_scaled_64 = (delta_w >> 3) + (trace_match << 3);
         const int64_t vote_score_64 = fact_scaled_64 + bias_scaled_64 + monolith_scaled_64;
 
         int32_t vote_score = 0;
@@ -1235,6 +1251,65 @@ public:
 
         get_thread_last_branch() = res.branch_idx;
         return res;
+    }
+
+    TriadCoopVerdict arbitrate_triad_coop(const std::string_view prompts[3],
+                                          const int8_t gl_invariants[3],
+                                          const uint32_t base_budgets[3]) noexcept {
+        constexpr uint32_t kBaseCap = 24u;
+        constexpr uint64_t kInv3Q16 = 21846ULL;
+
+        TriadCoopVerdict out{};
+        uint32_t p1[3]{};
+        uint32_t rem[3]{};
+        uint32_t heavy_cnt = 0u;
+
+        for (uint32_t k = 0u; k < 3u; ++k) {
+            out.results[k] = arbitrate(prompts[k], gl_invariants[k], 0.0);
+            const uint32_t b_k = (out.results[k].verdict < 0) ? 0u : base_budgets[k];
+            p1[k] = (b_k < kBaseCap) ? b_k : kBaseCap;
+            rem[k] = (b_k > kBaseCap) ? (b_k - kBaseCap) : 0u;
+            if (rem[k] > 0u) {
+                ++heavy_cnt;
+            }
+        }
+
+        if (heavy_cnt == 1u) {
+            out.concentration_factorial = 6u; // 3!
+        } else if (heavy_cnt == 2u) {
+            out.concentration_factorial = 2u; // 2!
+        } else {
+            out.concentration_factorial = 1u; // 1!
+        }
+
+        for (uint32_t k = 0u; k < 3u; ++k) {
+            if (rem[k] == 0u) {
+                out.adjusted_steps[k] = p1[k];
+                continue;
+            }
+
+            if (heavy_cnt == 1u) {
+                rem[k] = static_cast<uint32_t>((static_cast<uint64_t>(rem[k]) * kInv3Q16) >> 16);
+            } else if (heavy_cnt == 2u) {
+                rem[k] = static_cast<uint32_t>(
+                    (static_cast<uint64_t>(rem[k] << 1u) * kInv3Q16) >> 16
+                );
+            }
+
+            const int32_t token_sig = static_cast<int32_t>(rem[k] & 0x7Fu);
+            const uint8_t sector = out.results[k].target_sector;
+            for (uint32_t cp = 0u; cp < 8u; ++cp) {
+                const AutoregressiveStepVerdict v = step_autoregressive(cp << 3u, token_sig, sector);
+                if (v.early_stop) {
+                    rem[k] -= (rem[k] >> 2u);
+                    break;
+                }
+            }
+
+            out.adjusted_steps[k] = p1[k] + rem[k];
+        }
+
+        return out;
     }
 
     AutoregressiveStepVerdict step_autoregressive(uint32_t step_idx,
@@ -1281,7 +1356,11 @@ public:
         if (step_idx >= 4u && resonance_q15 < -16384) {
             out.escalate_deep = true;
         }
-        if (step_idx >= 6u && resonance_q15 >= 22000 && abs_delta <= 4u) {
+        const bool fast_coherent_stop =
+            (step_idx >= 4u && resonance_q15 >= 24576 && abs_delta <= 2u);
+        const bool nominal_coherent_stop =
+            (step_idx >= 6u && resonance_q15 >= 22000 && abs_delta <= 4u);
+        if (fast_coherent_stop || nominal_coherent_stop) {
             out.early_stop = true;
         }
 
