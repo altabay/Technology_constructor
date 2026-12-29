@@ -215,8 +215,8 @@ jobs:
                   if length <= 0:
                       break
                   url = (
-                      "https://huggingface.co/api/datasets/google/boolq/rows"
-                      f"?config=default&split=validation&offset={offset}&length={length}"
+                      "https://datasets-server.huggingface.co/rows"
+                      f"?dataset=google%2Fboolq&config=default&split=validation&offset={offset}&length={length}"
                   )
                   try:
                       req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -312,7 +312,6 @@ jobs:
           fi
           echo "gdb: $(command -v gdb || echo 'unavailable')"
           echo "time: $(test -x /usr/bin/time && echo '/usr/bin/time' || echo 'unavailable')"
-
       - name: Compile and link E2E duel directly against BitNet static libraries
         run: |
           set -euo pipefail
