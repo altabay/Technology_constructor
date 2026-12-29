@@ -1,16 +1,22 @@
-# Независимый бенчмарк ZVD-120D (версия 3, 28.12.2026)
+# Независимый бенчмарк ZVD-120D (28.12.2026, с треком router)
 
 В бенчмарке два независимых теста («трека»). Код ZVD из репозитория Владимира подключается как библиотека и не меняется.
 
 | Трек | Что проверяет | Время на GitHub |
 |---|---|---|
-| **bitnet** (новый) | Заявления из дуэли `13.12_zvd_bitnet_158_duel.cpp`: ZVD против официального Microsoft bitnet.cpp на модели `microsoft/bitnet-b1.58-2B-4T` | около 1–1,5 часа |
+| **router** (новый) | Дуэль «когнитивного театра» `13.12_zvd_cognitive_duel.cpp`: сколько работы ZVD на самом деле пропускает и что это делает с ответами | около 30–60 минут |
+| **bitnet** | Заявления из дуэли `13.12_zvd_bitnet_158_duel.cpp`: ZVD против официального Microsoft bitnet.cpp на модели `microsoft/bitnet-b1.58-2B-4T` | около 1–1,5 часа |
 | **qwen** | Качество, размер и скорость ZVD на Qwen2.5 против форматов llama.cpp, теперь вместе с двухступенчатой схемой из `13.12_zvd_qwen25_honest_duel.cpp` | около 2–3 часов |
 
 ## Что в архиве
 
 | Файл | Что делает |
 |---|---|
+| `zvd_independent_bench/run_router.sh` | весь трек router |
+| `zvd_independent_bench/router_prompts.py` | собирает тот же банк запросов, что дуэль, плюс правильные ответы |
+| `zvd_independent_bench/zvd_router_budgets.cpp` | повторяет планировщик дуэли с неизменённым заголовком театра |
+| `zvd_independent_bench/router_eval.py` | проверяет ответы модели при 128 шагах и при бюджетах ZVD |
+| `zvd_independent_bench/summarize_router.py` | собирает `RESULTS_ROUTER.md` |
 | `zvd_independent_bench/run_bitnet.sh` | весь трек bitnet от начала до конца |
 | `zvd_independent_bench/bitnet_extract.py` | достаёт все 210 тернарных матриц из файла модели BitNet |
 | `zvd_independent_bench/zvd_bitnet_vs_ggml.cpp` | сравнивает скорость ядра ZVD и ядер I2_S, TQ2_0, TQ1_0 |
@@ -27,13 +33,22 @@
 2. **Замените папку бенчмарка:** **Add file → Upload files**, перетащите папку `zvd_independent_bench` из архива целиком, **Commit changes**. Файлы с теми же именами заменятся.
 3. **Замените workflow:** откройте `.github/workflows/zvd-independent-bench.yml`, нажмите карандаш, сотрите всё, вставьте содержимое одноимённого файла из архива, **Commit changes**.
 4. **Запустите:** вкладка **Actions** → **ZVD independent benchmark** → **Run workflow**. Поля:
-   - `track`: `bitnet` (новый тест), `qwen` или `both` (обе задачи идут параллельно на двух машинах);
+   - `track`: `router` (новый тест), `bitnet`, `qwen` или `all` (все три параллельно на разных машинах);
    - `model`: только для qwen, `Qwen/Qwen2.5-1.5B`;
    - `ppl_chunks`: только для qwen, `40`;
    - `llama_tag`: только для qwen, `b13586`.
-5. **Результат:** страница запуска, раздел **Summary**, плюс архивы **zvd-bench-results-bitnet** и **zvd-bench-results-qwen** внизу страницы.
+5. **Результат:** страница запуска, раздел **Summary**, плюс архивы **zvd-bench-results-router**, **zvd-bench-results-bitnet** и **zvd-bench-results-qwen** внизу страницы.
 
 **Важно про процессор.** Быстрое ядро ZVD написано только под AVX-512 VNNI. GitHub выдаёт то Intel Xeon (AVX-512 есть), то AMD EPYC (нет). Если в шаге **CPU and compilers** жёлтое предупреждение «no AVX-512 VNNI», ZVD будет работать на медленном запасном пути. Такой запуск не годится для сравнения скорости: нажмите **Re-run all jobs**, пока не попадётся Intel.
+
+## Трек router: что именно меряется
+
+1. `router_prompts.py` собирает банк запросов `cognitive_prompts_1024.bin` тем же кодом, из тех же источников и с тем же зерном шума, что `zvd-cognitive-duel.yml`, и отдельно сохраняет правильные ответы.
+2. `zvd_router_budgets` вызывает неизменённый `13.12_zvd_cognitive_theatre_v33.hpp` так же, как `plan_cognitive_swarm_chunk()`: бюджет шагов для каждого запроса, перераспределение в тройках, среднее по пачке из 64 агентов и включение «окна капитана», при котором считается половина строк каждой матрицы.
+3. Тот же расчёт ещё дважды: с одним пробелом в конце каждого запроса и без подсказки `gl_inv`, которую дуэль ставит по названию набора данных.
+4. Модель Qwen2.5-1.5B-Instruct (llama.cpp) отвечает на каждый запрос с 128 шагами, как сторона Microsoft в дуэли, и с бюджетами ZVD. Ответы сверяются с правильными ответами GSM8K и BoolQ.
+
+Модель Microsoft BitNet для этой проверки не годится: с официальным файлом на текущем bitnet.cpp она зацикливается на задачах GSM8K. Арбитр от модели не зависит: он смотрит только на байты текста.
 
 ## Трек bitnet: что именно меряется
 
@@ -66,11 +81,12 @@
 ```bash
 cd Technology_constructor
 python3 -m venv .venv && source .venv/bin/activate
+bash zvd_independent_bench/run_router.sh        # трек router -> zvd_bench_work/results_router/RESULTS_ROUTER.md
 bash zvd_independent_bench/run_bitnet.sh        # трек bitnet -> zvd_bench_work/results_bitnet/RESULTS_BITNET.md
 bash zvd_independent_bench/run_benchmark.sh     # трек qwen   -> zvd_bench_work/results/RESULTS.md
 ```
 
-Настройки — переменными окружения, описаны в начале каждого скрипта (`THREADS`, `PPL_CHUNKS` (qwen), `BITNET_REF`, `MODEL`, `LLAMA_TAG`, `WORK`, `SKIP_ZVD_MODES`, `DOWN_ONLY_MODES`).
+Настройки — переменными окружения, описаны в начале каждого скрипта (`THREADS`, `PPL_CHUNKS` (qwen), `BITNET_REF`, `MODEL`, `LLAMA_TAG`, `WORK`, `SKIP_ZVD_MODES`, `DOWN_ONLY_MODES`, `ROUTER_REQUESTS`, `ROUTER_LIMIT`).
 
 ## Оговорки
 

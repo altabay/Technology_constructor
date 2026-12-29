@@ -162,7 +162,9 @@ g++ -std=c++20 -O3 -march=native -fopenmp \
 KT="1"; [ "$THREADS" -gt 1 ] && KT="1,$THREADS"
 KARGS=(--zvd "$F16" --threads "$KT" --tg-reps 5 --pp 512 --pp-reps 2 --json "$RES/kernels.jsonl")
 for t in Q8_0 Q4_K_M Q2_K IQ2_XXS; do KARGS+=(--ggml "$t=$WORK/models/$MNAME-$t.gguf"); done
-"$WORK/zvd_kernel_vs_ggml" "${KARGS[@]}" 2>&1 | tee "$RES/kernels.log"
+# exit code 3 = the ZVD kernel gave a wrong result; keep going so the summary still gets written
+"$WORK/zvd_kernel_vs_ggml" "${KARGS[@]}" 2>&1 | tee "$RES/kernels.log" || \
+  echo "WARNING: ZVD kernel check failed (see kernels.log); speed is reported but its result is wrong"
 
 # ---------------------------------------------------------------------------
 log "8/8 Summary"
