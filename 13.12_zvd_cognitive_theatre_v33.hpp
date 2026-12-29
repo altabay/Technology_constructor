@@ -40,38 +40,6 @@ struct ZVD_Monolith334 {
 };
 #endif
 // =====================================================================
-// 0. CONFIGURATION & Q16 ENTROPY CALIBRATION
-// =====================================================================
-
-namespace ZvdTheatreConfig {
-
-inline constexpr double DEFAULT_ENTROPY_LIMIT = 3.45;
-inline constexpr double MIN_ENTROPY_LIMIT     = 2.00;
-inline constexpr double MAX_ENTROPY_LIMIT     = 3.61;
-
-inline double parse_entropy_env() noexcept {
-    const char* raw = std::getenv("ZVD_THEATRE_ENTROPY_LIMIT");
-    if (!raw || raw[0] == '\0') {
-        return DEFAULT_ENTROPY_LIMIT;
-    }
-
-    char* end = nullptr;
-    errno = 0;
-    const double val = std::strtod(raw, &end);
-    if (errno != 0 || end == raw || !std::isfinite(val)) {
-        return DEFAULT_ENTROPY_LIMIT;
-    }
-
-    return std::clamp(val, MIN_ENTROPY_LIMIT, MAX_ENTROPY_LIMIT);
-}
-
-inline double get_cached_entropy_limit() noexcept {
-    static const double limit = parse_entropy_env();
-    return limit;
-}
-
-} // namespace ZvdTheatreConfig
-// =====================================================================
 // 1.1 FORMULAIC WAVE64, Q15/FACTORIAL MATH & STANDALONE CORE FALLBACKS
 // =====================================================================
 
@@ -581,11 +549,6 @@ inline int32_t zvd_polar2_bicore_synthesis_120d(std::string_view prompt,
         prompt, core, out_pz2, out_resonance_lock, gl_invariant, stats
     );
 }
-
-// Legacy signature stub: entropy filtering migrated to Kirchhoff vacuum law.
-inline double zvd_shannon_entropy(const uint8_t* /*data*/, size_t /*len*/) noexcept {
-    return 0.0;
-}
 // =====================================================================
 // 2. 1024-BYTE SUPREME MONOLITH (ZvdSupremeMonolith1000B, 16 CACHE LINES)
 // =====================================================================
@@ -781,13 +744,13 @@ struct AutoregressiveStepVerdict {
 };
 
 // ----------------------------------------------------------------------------
-// Formula    : pythagorean_345_captain_vote
+// Formula          : pythagorean_345_captain_vote
 // Author & Inventor: Vladimir Zavodiuk, Root-Architect / Varna, Bulgaria
 // Copyright        : (c) 2026 Vladimir Zavodiuk (Varna, Bulgaria).
 //                    ALL RIGHTS RESERVED.
-// Description: Multiplier-free 12-mask Pythagorean 3:4:5 reduction into
-//              4 Rashomon groups and Captain trit using shifts (3x=(x<<1)+x,
-//              4x=x<<2, 5x=(x<<2)+x) and exact Base-5 sign quantization.
+// Description      : Multiplier-free 12-mask Pythagorean 3:4:5 reduction into
+//                    4 Rashomon groups and Captain trit using shifts (3x=(x<<1)+x,
+//                    4x=x<<2, 5x=(x<<2)+x) and exact Base-5 sign quantization.
 // ----------------------------------------------------------------------------
 inline int8_t pythagorean_345_captain_vote(const int8_t mask_trits[12],
                                            int8_t out_group_trits[4]) noexcept {
@@ -824,13 +787,13 @@ inline int8_t pythagorean_345_captain_vote(const int8_t mask_trits[12],
 }
 
 // ----------------------------------------------------------------------------
-// Formula    : zvd_egyptian_hypot_345_shift
+// Formula          : zvd_egyptian_hypot_345_shift
 // Author & Inventor: Vladimir Zavodiuk, Root-Architect / Varna, Bulgaria
 // Copyright        : (c) 2026 Vladimir Zavodiuk (Varna, Bulgaria).
 //                    ALL RIGHTS RESERVED.
-// Description: Multiplier-free, Zero-DIV, Zero-SQRT Egyptian 3:4:5 pair
-//              fusion H_345(X,Y) = 4*max(|X|,|Y|) + 3*min(|X|,|Y|) with
-//              dominant-magnitude sign and hard_veto propagation.
+// Description      : Multiplier-free, Zero-DIV, Zero-SQRT Egyptian 3:4:5 pair
+//                    fusion H_345(X,Y) = 4*max(|X|,|Y|) + 3*min(|X|,|Y|) with
+//                    dominant-magnitude sign and hard_veto propagation.
 // ----------------------------------------------------------------------------
 inline int32_t zvd_egyptian_pair_fuse(int32_t x,
                                       int32_t y,
@@ -875,14 +838,14 @@ inline int32_t zvd_egyptian_pair_fuse(int32_t x,
 }
 
 // ----------------------------------------------------------------------------
-// Formula    : factorial_pyramid_captain_12_4_1
+// Formula          : factorial_pyramid_captain_12_4_1
 // Author & Inventor: Vladimir Zavodiuk, Root-Architect / Varna, Bulgaria
 // Copyright        : (c) 2026 Vladimir Zavodiuk (Varna, Bulgaria).
 //                    ALL RIGHTS RESERVED.
-// Description: Zavodiuk Factorial-Pyramidal Mask Arbiter (12 -> 4 -> 1)
-//              with orthogonal Egyptian 3:4:5 pair fusion, consensus
-//              hard_veto detection (veto_triads >= 2 || (veto_ab && veto_cd)),
-//              and 4! = 24 resonance scaling.
+// Description      : Zavodiuk Factorial-Pyramidal Mask Arbiter (12 -> 4 -> 1)
+//                    with orthogonal Egyptian 3:4:5 pair fusion, consensus
+//                    hard_veto detection (veto_triads >= 2 || (veto_ab && veto_cd)),
+//                    and 4! = 24 resonance scaling.
 // ----------------------------------------------------------------------------
 inline int8_t factorial_pyramid_captain_12_4_1(const int8_t mask_trits[12],
                                                int8_t out_group_trits[4],
@@ -1017,7 +980,6 @@ inline int32_t normalize_token_signal_64(int32_t token_signal) noexcept {
     const uint64_t abs_v = neg
         ? static_cast<uint64_t>(0u - static_cast<uint32_t>(token_signal))
         : static_cast<uint64_t>(token_signal);
-
     const unsigned bw = static_cast<unsigned>(std::bit_width(abs_v));
     int32_t mag = 0;
     if (bw <= 3u) {
@@ -1233,20 +1195,15 @@ public:
         } else if (!asil_ok) {
             res.verdict = 0;
             res.routing_directive = "THEATRE_DEEP_COT_SEARCH";
-        } else if (gl_invariant > 0) {
+        } else if (pyth_trit > 0 && captain_trit > 0 && factorial_power >= 144 && vote_score >= 2048) {
             res.verdict = 1;
             res.routing_directive = "THEATRE_FAST_CONCISE";
+        } else if (pyth_trit < 0 || captain_trit < 0 || vote_score < 0) {
+            res.verdict = 0;
+            res.routing_directive = "THEATRE_DEEP_COT_SEARCH";
         } else {
-            if (pyth_trit == captain_trit && factorial_power != 0 && vote_score >= 0) {
-                res.verdict = 1;
-                res.routing_directive = "THEATRE_FAST_CONCISE";
-            } else if (pyth_trit < 0 && captain_trit < 0 && vote_score < -49152) {
-                res.verdict = 0;
-                res.routing_directive = "THEATRE_DEEP_COT_SEARCH";
-            } else {
-                res.verdict = 0;
-                res.routing_directive = "THEATRE_DEEP_COT";
-            }
+            res.verdict = 0;
+            res.routing_directive = "THEATRE_DEEP_COT";
         }
 
         get_thread_last_branch() = res.branch_idx;
@@ -1357,9 +1314,9 @@ public:
             out.escalate_deep = true;
         }
         const bool fast_coherent_stop =
-            (step_idx >= 4u && resonance_q15 >= 24576 && abs_delta <= 2u);
+            (step_idx >= 16u && resonance_q15 >= 30000 && abs_delta == 0u);
         const bool nominal_coherent_stop =
-            (step_idx >= 6u && resonance_q15 >= 22000 && abs_delta <= 4u);
+            (step_idx >= 24u && resonance_q15 >= 28500 && abs_delta <= 1u);
         if (fast_coherent_stop || nominal_coherent_stop) {
             out.early_stop = true;
         }
@@ -1456,22 +1413,26 @@ inline ZvdCaptainCandidate zvd_ternary_duel_winner(
     const int sb = zvd_sign_i32(b.energy);
     const int sc = zvd_sign_i32(c.energy);
 
-    // Coherent boost for matching sign/phase within the triplet (majority rule)
-    int32_t score_a = zvd_abs_i32(a.energy);
-    int32_t score_b = zvd_abs_i32(b.energy);
-    int32_t score_c = zvd_abs_i32(c.energy);
+    // Coherent boost for matching sign/phase within the triplet (symmetric majority rule)
+    const int32_t orig_a = zvd_abs_i32(a.energy);
+    const int32_t orig_b = zvd_abs_i32(b.energy);
+    const int32_t orig_c = zvd_abs_i32(c.energy);
+
+    int32_t score_a = orig_a;
+    int32_t score_b = orig_b;
+    int32_t score_c = orig_c;
 
     if (sa != 0 && sa == sb) {
-        score_a += (score_b >> 1) + 1;
-        score_b += (score_a >> 1) + 1;
+        score_a += (orig_b >> 1) + 1;
+        score_b += (orig_a >> 1) + 1;
     }
     if (sa != 0 && sa == sc) {
-        score_a += (score_c >> 1) + 1;
-        score_c += (score_a >> 1) + 1;
+        score_a += (orig_c >> 1) + 1;
+        score_c += (orig_a >> 1) + 1;
     }
     if (sb != 0 && sb == sc) {
-        score_b += (score_c >> 1) + 1;
-        score_c += (score_b >> 1) + 1;
+        score_b += (orig_c >> 1) + 1;
+        score_c += (orig_b >> 1) + 1;
     }
 
     // Pythagorean resonance tie-breaking with deterministic phase shift (branch-free heap)

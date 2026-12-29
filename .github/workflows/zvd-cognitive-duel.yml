@@ -460,7 +460,7 @@ jobs:
           {
             echo "=== DUEL STDOUT ==="
             cat duel_stdout.log
-            if [ -f "watchdog_bt.log" ]; then
+                      if [ -f "watchdog_bt.log" ]; then
               echo ""
               echo "=== WATCHDOG BACKTRACE ==="
               cat watchdog_bt.log
@@ -491,4 +491,4 @@ jobs:
           path: duel_output.log
           if-no-files-found: ignore
           
-   
+  
