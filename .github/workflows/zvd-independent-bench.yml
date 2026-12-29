@@ -4,13 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       track:
-        description: "What to test: bitnet = Vladimir's BitNet duel claims, qwen = Qwen quality (incl. his two-stage scheme), both"
+        description: "What to test: bitnet = BitNet duel, router = cognitive theatre duel, qwen = Qwen quality, all = everything"
         type: choice
-        default: bitnet
+        default: router
         options:
+          - router
           - bitnet
           - qwen
-          - both
+          - all
       model:
         description: "Qwen track only: model from Hugging Face"
         type: choice
@@ -23,7 +24,7 @@ on:
         type: string
         default: "40"
       llama_tag:
-        description: "Qwen track only: llama.cpp release tag"
+        description: "Qwen and router tracks: llama.cpp release tag"
         type: string
         default: "b13586"
 
@@ -32,7 +33,7 @@ permissions:
 
 jobs:
   bitnet:
-    if: inputs.track != 'qwen'
+    if: inputs.track == 'bitnet' || inputs.track == 'all'
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
@@ -70,8 +71,38 @@ jobs:
           name: zvd-bench-results-bitnet
           path: zvd_bench_work/results_bitnet
 
+  router:
+    if: inputs.track == 'router' || inputs.track == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: CPU and compiler
+        run: |
+          lscpu | grep -E "Model name|^CPU\(s\)|Thread" || true
+          g++ --version | head -1
+
+      - name: Run router track
+        env:
+          LLAMA_TAG: ${{ inputs.llama_tag }}
+        run: bash zvd_independent_bench/run_router.sh
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zvd-bench-results-router
+          path: zvd_bench_work/results_router
+
   qwen:
-    if: inputs.track != 'bitnet'
+    if: inputs.track == 'qwen' || inputs.track == 'all'
     runs-on: ubuntu-latest
     timeout-minutes: 330
     steps:
@@ -105,4 +136,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zvd-bench-results-qwen
-          path: xvd_bench_work/results
+          path: zvd_bench_work/results
