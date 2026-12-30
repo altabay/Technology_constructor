@@ -1,10 +1,11 @@
-# Независимый бенчмарк ZVD-120D (28.12.2026, с треком router)
+# Независимый бенчмарк ZVD-120D (29.12.2026, с треками e2e и router)
 
 В бенчмарке два независимых теста («трека»). Код ZVD из репозитория Владимира подключается как библиотека и не меняется.
 
 | Трек | Что проверяет | Время на GitHub |
 |---|---|---|
-| **router** (новый) | Дуэль «когнитивного театра» `13.12_zvd_cognitive_duel.cpp`: сколько работы ZVD на самом деле пропускает и что это делает с ответами | около 30–60 минут |
+| **e2e** (новый) | Сквозная дуэль `13.12_zvd_e2e_inference.cpp`: собственный прямой проход ZVD по всей модели BitNet против Microsoft bitnet.cpp — скорость при одинаковом числе запросов и совпадение ответов | около 40–60 минут |
+| **router** | Дуэль «когнитивного театра» `13.12_zvd_cognitive_duel.cpp`: сколько работы ZVD на самом деле пропускает и что это делает с ответами | около 30–60 минут |
 | **bitnet** | Заявления из дуэли `13.12_zvd_bitnet_158_duel.cpp`: ZVD против официального Microsoft bitnet.cpp на модели `microsoft/bitnet-b1.58-2B-4T` | около 1–1,5 часа |
 | **qwen** | Качество, размер и скорость ZVD на Qwen2.5 против форматов llama.cpp, теперь вместе с двухступенчатой схемой из `13.12_zvd_qwen25_honest_duel.cpp` | около 2–3 часов |
 
@@ -12,6 +13,11 @@
 
 | Файл | Что делает |
 |---|---|
+| `zvd_independent_bench/run_e2e.sh` | весь трек e2e |
+| `zvd_independent_bench/e2e_prompts.py` | собирает его файл запросов ZVDP v2 (BoolQ — те же 200 вопросов с Hugging Face, что у него) |
+| `zvd_independent_bench/e2e_scalefix.py` | делает диагностическую копию дуэли с одним исправлением: настоящим масштабом весов |
+| `zvd_independent_bench/e2e_eval.py` | ответы Microsoft на те же запросы, оценка обоих его же проверкой |
+| `zvd_independent_bench/summarize_e2e.py` | собирает `RESULTS_E2E.md` |
 | `zvd_independent_bench/run_router.sh` | весь трек router |
 | `zvd_independent_bench/router_prompts.py` | собирает тот же банк запросов, что дуэль, плюс правильные ответы |
 | `zvd_independent_bench/zvd_router_budgets.cpp` | повторяет планировщик дуэли с неизменённым заголовком театра |
@@ -33,13 +39,24 @@
 2. **Замените папку бенчмарка:** **Add file → Upload files**, перетащите папку `zvd_independent_bench` из архива целиком, **Commit changes**. Файлы с теми же именами заменятся.
 3. **Замените workflow:** откройте `.github/workflows/zvd-independent-bench.yml`, нажмите карандаш, сотрите всё, вставьте содержимое одноимённого файла из архива, **Commit changes**.
 4. **Запустите:** вкладка **Actions** → **ZVD independent benchmark** → **Run workflow**. Поля:
-   - `track`: `router` (новый тест), `bitnet`, `qwen` или `all` (все три параллельно на разных машинах);
+   - `track`: `e2e` (новый тест), `router`, `bitnet`, `qwen` или `all` (всё параллельно на разных машинах);
    - `model`: только для qwen, `Qwen/Qwen2.5-1.5B`;
    - `ppl_chunks`: только для qwen, `40`;
    - `llama_tag`: только для qwen, `b13586`.
-5. **Результат:** страница запуска, раздел **Summary**, плюс архивы **zvd-bench-results-router**, **zvd-bench-results-bitnet** и **zvd-bench-results-qwen** внизу страницы.
+5. **Результат:** страница запуска, раздел **Summary**, плюс архивы **zvd-bench-results-e2e**, **zvd-bench-results-router**, **zvd-bench-results-bitnet** и **zvd-bench-results-qwen** внизу страницы.
 
 **Важно про процессор.** Быстрое ядро ZVD написано только под AVX-512 VNNI. GitHub выдаёт то Intel Xeon (AVX-512 есть), то AMD EPYC (нет). Если в шаге **CPU and compilers** жёлтое предупреждение «no AVX-512 VNNI», ZVD будет работать на медленном запасном пути. Такой запуск не годится для сравнения скорости: нажмите **Re-run all jobs**, пока не попадётся Intel.
+
+## Трек e2e: что именно меряется
+
+1. Microsoft bitnet.cpp собирается так же, как в его `zvd-e2e-real-duel.yml` (gcc, OpenMP, I2_S, TL2 выключен, его флаги `-march`). Его дуэль и инструменты Microsoft работают на одних и тех же библиотеках.
+2. Файл запросов ZVDP v2 собирается так же, как в его workflow: первые 600 задач GSM8K и первые 200 вопросов BoolQ (validation) с Hugging Face.
+3. Его дуэль запускается без изменений на тех же 2 физических ядрах и с тем же числом потоков, что в его workflow, и печатает все ответы.
+4. Та же дуэль запускается ещё раз с одним исправлением: весам передаётся их настоящий масштаб. Дуэль вызывает `dequantize_row_i2_s` без четвёртого аргумента, поэтому масштаб каждой матрицы берётся случайный.
+5. Microsoft отвечает на те же запросы так же: голый вопрос, жадный выбор, 32 токена. Оба оцениваются точной копией его проверки, и ответы сравниваются по одному.
+6. Скорость Microsoft при 1 и при 64 одновременных запросах (`llama-batched-bench`). Его дуэль сравнивает ZVD с 64 запросами против Microsoft с одним.
+
+Нужно около 12 ГБ памяти: его дуэль заводит KV-кэш на 5 ГБ. На GitHub памяти 16 ГБ.
 
 ## Трек router: что именно меряется
 
@@ -81,12 +98,13 @@
 ```bash
 cd Technology_constructor
 python3 -m venv .venv && source .venv/bin/activate
+bash zvd_independent_bench/run_e2e.sh           # трек e2e    -> zvd_bench_work/results_e2e/RESULTS_E2E.md
 bash zvd_independent_bench/run_router.sh        # трек router -> zvd_bench_work/results_router/RESULTS_ROUTER.md
 bash zvd_independent_bench/run_bitnet.sh        # трек bitnet -> zvd_bench_work/results_bitnet/RESULTS_BITNET.md
 bash zvd_independent_bench/run_benchmark.sh     # трек qwen   -> zvd_bench_work/results/RESULTS.md
 ```
 
-Настройки — переменными окружения, описаны в начале каждого скрипта (`THREADS`, `PPL_CHUNKS` (qwen), `BITNET_REF`, `MODEL`, `LLAMA_TAG`, `WORK`, `SKIP_ZVD_MODES`, `DOWN_ONLY_MODES`, `ROUTER_REQUESTS`, `ROUTER_LIMIT`).
+Настройки — переменными окружения, описаны в начале каждого скрипта (`THREADS`, `PPL_CHUNKS` (qwen), `BITNET_REF`, `MODEL`, `LLAMA_TAG`, `WORK`, `SKIP_ZVD_MODES`, `DOWN_ONLY_MODES`, `ROUTER_REQUESTS`, `ROUTER_LIMIT`, `E2E_THREADS`, `E2E_CHUNKS`).
 
 ## Оговорки
 
