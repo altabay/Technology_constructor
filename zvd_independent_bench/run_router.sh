@@ -13,7 +13,7 @@
 #   bash zvd_independent_bench/run_router.sh
 #
 # Settings: THREADS (default: all cores), LLAMA_TAG (default b13586), WORK (default ./zvd_bench_work),
-#           ROUTER_REQUESTS (default 256, as in the duel), ROUTER_LIMIT (evaluate only first N; 0 = all)
+#           ROUTER_REQUESTS (default 128, as in the duel of 30 Dec), ROUTER_LIMIT (evaluate only first N; 0 = all)
 # =============================================================================
 set -euo pipefail
 
@@ -22,7 +22,7 @@ ZVD_DIR="$(pwd)"
 THREADS="${THREADS:-$(nproc)}"
 LLAMA_TAG="${LLAMA_TAG:-b13586}"
 WORK="${WORK:-$ZVD_DIR/zvd_bench_work}"
-ROUTER_REQUESTS="${ROUTER_REQUESTS:-256}"
+ROUTER_REQUESTS="${ROUTER_REQUESTS:-128}"
 ROUTER_LIMIT="${ROUTER_LIMIT:-0}"
 MODEL_REPO="Qwen/Qwen2.5-1.5B-Instruct-GGUF"
 MODEL_FILE="qwen2.5-1.5b-instruct-q8_0.gguf"

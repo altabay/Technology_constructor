@@ -71,6 +71,8 @@ def main():
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--baseline", type=int, default=128)
     ap.add_argument("--limit", type=int, default=0, help="evaluate only the first N requests (0 = all)")
+    ap.add_argument("--boolq-passage", action="store_true",
+                    help="give the model the BoolQ passage too (the duel's bank holds the question only)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     meta = json.load(open(a.prompts))
@@ -86,7 +88,7 @@ def main():
                    "agent_budget": int(r["agent_budget"]), "chunk_steps": int(r["chunk_steps"])}
             if kind != "noise":
                 if kind == "boolq":
-                    user = (m.get("passage", "") + "\n\n" if m.get("passage") else "") + m["text"]
+                    user = ((m.get("passage", "") + "\n\n") if (a.boolq_passage and m.get("passage")) else "") + m["text"]
                     prompt = chatml(SYSTEM["boolq"], user)
                 else:
                     prompt = chatml(SYSTEM["gsm8k"], m["text"])

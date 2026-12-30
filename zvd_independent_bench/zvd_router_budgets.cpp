@@ -4,11 +4,12 @@
 // prompt bank (cognitive_prompts_1024.bin) and prints, for every request, how many
 // generation steps ZVD would run for it.
 //
-// Same calls and arithmetic as plan_cognitive_swarm_chunk() in the duel:
-//   theatre.arbitrate(prompt, gl_inv, 0.0) -> step budget {0, 24, 64, 128}
-//   budget capped to 24 when verdict < 0, record_verification_feedback(branch, verdict >= 0)
-//   cooperative triad redistribution with step_autoregressive() early stop
-//   chunk of 64 agents runs round(mean(budget)) steps for every agent
+// Same calls and arithmetic as plan_cognitive_swarm_chunk() in the duel (version of 30 Dec 2026):
+//   theatre.arbitrate(prompt, gl_inv, 0.0) -> step budget {0, 12, 36, 72}
+//   budget capped to 12 when verdict < 0, record_verification_feedback(branch, verdict >= 0)
+//   cooperative triad redistribution (base cap 12) with step_autoregressive() early stop,
+//   which now cuts the remainder to min(rem, 4 * checkpoint)
+//   chunk of 64 agents runs round(mean(budget)) steps for every agent; no "captain window"
 // The theatre header is used unchanged.
 //
 // Usage: zvd_router_budgets <cognitive_prompts_1024.bin> <requests> <agents> <variant>
@@ -18,6 +19,10 @@
 // Output (TSV): req_id bank_idx gl_inv verdict directive agent_budget triad_budget chunk_steps
 // Each variant must run in its own process: the theatre keeps global state.
 // ============================================================================
+#include <algorithm>
+#include <cstdlib>
+#include <string>
+#include <string_view>
 #include "13.12_zvd_cognitive_theatre_v33.hpp"
 
 #include <cstdio>
@@ -55,12 +60,14 @@ bool load_bank(const char* path, std::vector<Entry>& out) {
     return !out.empty();
 }
 
+constexpr uint32_t kVeto = 0u, kFast = 12u, kDeep = 36u, kSearch = 72u, kTriadBaseCap = 12u;
+
 // same mapping as compute_cognitive_step_budget() in the duel
 uint32_t step_budget(const ArbitrationResult& a) {
-    if (a.verdict < 0 || a.routing_directive == "THEATRE_Q16_ENTROPY_VETO") return 0u;
-    if (a.routing_directive == "THEATRE_FAST_CONCISE") return 24u;
-    if (a.routing_directive == "THEATRE_DEEP_COT") return 64u;
-    return 128u;
+    if (a.verdict < 0 || a.routing_directive == "THEATRE_Q16_ENTROPY_VETO") return kVeto;
+    if (a.routing_directive == "THEATRE_FAST_CONCISE") return kFast;
+    if (a.routing_directive == "THEATRE_DEEP_COT") return kDeep;
+    return kSearch;
 }
 
 }  // namespace
@@ -99,32 +106,32 @@ int main(int argc, char** argv) {
             const bool ok = r.verdict >= 0;
             theatre.record_verification_feedback(r.branch_idx, ok);
             uint32_t bud = step_budget(r);
-            if (!ok && bud > 24u) bud = 24u;
+            if (!ok && bud > kFast) bud = kFast;
             budget[b] = bud;
             sector[b] = r.target_sector;
             verdict[b] = r.verdict;
             directive[b] = std::string(r.routing_directive);
             gl[b] = g;
         }
-        // cooperative triad redistribution, as in plan_cognitive_swarm_chunk()
+        // cooperative triad redistribution, as in plan_cognitive_swarm_chunk() (30 Dec)
         triad = budget;
         const uint32_t tracked = std::min<uint32_t>(n, 128u);
         for (uint32_t g = 0; g + 2 < tracked; g += 3) {
             uint32_t p1[3], rem[3];
             int heavy = 0;
             for (int k = 0; k < 3; ++k) {
-                p1[k] = std::min<uint32_t>(budget[g + k], 24u);
-                rem[k] = budget[g + k] > 24u ? budget[g + k] - 24u : 0u;
+                p1[k] = std::min<uint32_t>(budget[g + k], kTriadBaseCap);
+                rem[k] = budget[g + k] > kTriadBaseCap ? budget[g + k] - kTriadBaseCap : 0u;
                 heavy += rem[k] > 0;
             }
             for (int k = 0; k < 3; ++k) {
                 if (!rem[k]) continue;
-                if (heavy == 1) rem[k] = rem[k] / 3u;
-                else if (heavy == 2) rem[k] = (rem[k] << 1u) / 3u;
+                if (heavy == 1) rem[k] = static_cast<uint32_t>((static_cast<uint64_t>(rem[k]) * 21846u) >> 16);
+                else if (heavy == 2) rem[k] = static_cast<uint32_t>((static_cast<uint64_t>(rem[k] << 1u) * 21846u) >> 16);
                 const int32_t sig = static_cast<int32_t>(rem[k] & 0x7Fu);
                 for (uint32_t cp = 0; cp < 8; ++cp) {
                     if (theatre.step_autoregressive(cp << 3u, sig, sector[g + k]).early_stop) {
-                        rem[k] -= rem[k] >> 2u;
+                        rem[k] = std::min<uint32_t>(rem[k], cp << 2u);
                         break;
                     }
                 }
