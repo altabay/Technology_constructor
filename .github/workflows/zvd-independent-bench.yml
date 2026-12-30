@@ -4,10 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       track:
-        description: "What to test: bitnet = BitNet duel, router = cognitive theatre duel, qwen = Qwen quality, all = everything"
+        description: "What to test: e2e = end-to-end duel, router = cognitive theatre duel, bitnet = BitNet kernels, qwen = Qwen quality, all = everything"
         type: choice
-        default: router
+        default: e2e
         options:
+          - e2e
           - router
           - bitnet
           - qwen
@@ -70,6 +71,40 @@ jobs:
         with:
           name: zvd-bench-results-bitnet
           path: zvd_bench_work/results_bitnet
+
+  e2e:
+    if: inputs.track == 'e2e' || inputs.track == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: CPU, memory and compiler
+        run: |
+          lscpu | grep -E "Model name|^CPU\(s\)|Thread" || true
+          free -g | head -2
+          g++ --version | head -1
+
+      - name: Run e2e track
+        run: bash zvd_independent_bench/run_e2e.sh
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zvd-bench-results-e2e
+          path: zvd_bench_work/results_e2e
 
   router:
     if: inputs.track == 'router' || inputs.track == 'all'
