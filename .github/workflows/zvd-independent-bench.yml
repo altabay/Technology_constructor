@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       track:
-        description: "What to test: e2e = end-to-end duel, router = cognitive theatre duel, bitnet = BitNet kernels, qwen = Qwen quality, all = everything"
+        description: "What to test: router = cognitive theatre duel, exact = kernel exactness, bitnet = BitNet kernels vs Microsoft, qwen = Qwen quality, all = everything"
         type: choice
-        default: e2e
+        default: router
         options:
-          - e2e
           - router
+          - exact
           - bitnet
           - qwen
           - all
@@ -72,39 +72,28 @@ jobs:
           name: zvd-bench-results-bitnet
           path: zvd_bench_work/results_bitnet
 
-  e2e:
-    if: inputs.track == 'e2e' || inputs.track == 'all'
+  exact:
+    if: inputs.track == 'exact' || inputs.track == 'all'
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
-          df -h /
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: CPU, memory and compiler
+      - name: CPU and compiler
         run: |
           lscpu | grep -E "Model name|^CPU\(s\)|Thread" || true
-          free -g | head -2
           g++ --version | head -1
 
-      - name: Run e2e track
-        run: bash zvd_independent_bench/run_e2e.sh
+      - name: Run exact track
+        run: bash zvd_independent_bench/run_exact.sh
 
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: zvd-bench-results-e2e
-          path: zvd_bench_work/results_e2e
+          name: zvd-bench-results-exact
+          path: zvd_bench_work/results_exact
 
   router:
     if: inputs.track == 'router' || inputs.track == 'all'
